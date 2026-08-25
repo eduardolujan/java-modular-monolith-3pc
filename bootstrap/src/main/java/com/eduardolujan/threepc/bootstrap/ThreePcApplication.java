@@ -1,7 +1,7 @@
 package com.eduardolujan.threepc.bootstrap;
 
-import com.eduardolujan.threepc.orders.application.OrderParticipant;
-import com.eduardolujan.threepc.payments.application.PaymentParticipant;
+import com.eduardolujan.threepc.orders.infrastructure.PostgresOrderParticipant;
+import com.eduardolujan.threepc.payments.infrastructure.PostgresPaymentParticipant;
 import com.eduardolujan.threepc.shared.protocol.ProtocolResult;
 import com.eduardolujan.threepc.shared.protocol.ThreePhaseCommitCoordinator;
 import com.sun.net.httpserver.HttpExchange;
@@ -19,16 +19,25 @@ public final class ThreePcApplication {
   private ThreePcApplication() {}
 
   public static void main(String[] args) throws IOException {
-    OrderParticipant orders = new OrderParticipant();
-    PaymentParticipant payments = new PaymentParticipant();
-    HttpServer server = HttpServer.create(new InetSocketAddress(8081), 0);
+    PostgresOrderParticipant orders =
+        new PostgresOrderParticipant(
+            environment("ORDERS_DB_URL", "jdbc:postgresql://localhost:5433/orders"),
+            environment("ORDERS_DB_USER", "orders"),
+            environment("ORDERS_DB_PASSWORD", "orders"));
+    PostgresPaymentParticipant payments =
+        new PostgresPaymentParticipant(
+            environment("PAYMENTS_DB_URL", "jdbc:postgresql://localhost:5434/payments"),
+            environment("PAYMENTS_DB_USER", "payments"),
+            environment("PAYMENTS_DB_PASSWORD", "payments"));
+    int port = Integer.parseInt(environment("HTTP_PORT", "8081"));
+    HttpServer server = HttpServer.create(new InetSocketAddress(port), 0);
     server.createContext("/orders", exchange -> createOrder(exchange, orders, payments));
     server.start();
-    System.out.println("3PC demo listening on http://localhost:8081/orders");
+    System.out.printf("3PC demo listening on http://localhost:%d/orders%n", port);
   }
 
   private static void createOrder(
-      HttpExchange exchange, OrderParticipant orders, PaymentParticipant payments)
+      HttpExchange exchange, PostgresOrderParticipant orders, PostgresPaymentParticipant payments)
       throws IOException {
     if (!"POST".equals(exchange.getRequestMethod())) {
       respond(exchange, 405, "{\"error\":\"POST required\"}");
@@ -65,6 +74,10 @@ public final class ThreePcApplication {
             + "\",\"events\":["
             + events
             + "]}");
+  }
+
+  private static String environment(String name, String defaultValue) {
+    return System.getenv().getOrDefault(name, defaultValue);
   }
 
   private static String valueOf(String json, String key) {

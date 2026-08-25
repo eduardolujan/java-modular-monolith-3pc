@@ -1,0 +1,54 @@
+services:
+  orders-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: orders
+      POSTGRES_USER: orders
+      POSTGRES_PASSWORD: orders
+    ports:
+      - "5433:5432"
+    volumes:
+      - orders-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orders -d orders"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  payments-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: payments
+      POSTGRES_USER: payments
+      POSTGRES_PASSWORD: payments
+    ports:
+      - "5434:5432"
+    volumes:
+      - payments-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payments -d payments"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    environment:
+      ORDERS_DB_URL: jdbc:postgresql://orders-db:5432/orders
+      ORDERS_DB_USER: orders
+      ORDERS_DB_PASSWORD: orders
+      PAYMENTS_DB_URL: jdbc:postgresql://payments-db:5432/payments
+      PAYMENTS_DB_USER: payments
+      PAYMENTS_DB_PASSWORD: payments
+      HTTP_PORT: "8081"
+    ports:
+      - "8081:8081"
+    depends_on:
+      orders-db:
+        condition: service_healthy
+      payments-db:
+        condition: service_healthy
+
+volumes:
+  orders-data:
+  payments-data:

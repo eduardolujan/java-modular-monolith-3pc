@@ -1,74 +1,61 @@
-# Java Modular Monolith — Three-Phase Commit (3PC) demo
+# Java Modular Monolith — Three-Phase Commit with PostgreSQL
 
-Una solución educativa y ejecutable para explorar **Three-Phase Commit** en un monolito modular Java 21. Conserva los límites `orders`, `payments`, `shared` y `bootstrap` del proyecto 2PC, pero cambia el coordinador XA/Narayana por un coordinador explícito del protocolo 3PC.
+An executable Java 21 demonstration of an application-level Three-Phase Commit (3PC) protocol. The modular monolith coordinates two independently persisted participants: Orders and Payments, each backed by its own PostgreSQL database.
 
-## Importante: qué es y qué no es
+> PostgreSQL does not implement native 3PC. This project makes the protocol messages and durable participant states explicit in Java. It is an educational model, not a replacement for XA/2PC, Saga, or transactional outbox patterns.
 
-El proyecto vecino `java-modular-monolith-2pc` usa XA/JTA y dos PostgreSQL reales: es la alternativa indicada cuando se necesita atomicidad entre recursos XA.
+## Quick start
 
-No hay una variante estándar de XA/JTA que transforme 2PC en 3PC. Este repositorio **no simula que PostgreSQL o Narayana hagan 3PC**. Implementa el protocolo de forma visible en memoria para estudiar sus tres mensajes y sus decisiones. El protocolo 3PC requiere límites de tiempo y comunicación síncrona fiables; bajo particiones de red o fallos arbitrarios puede perder consistencia. Por ello, en sistemas reales normalmente se prefiere 2PC/XA, Saga u outbox.
-
-## Protocolo
-
-```mermaid
-sequenceDiagram
-  participant C as Cliente
-  participant X as Coordinador 3PC
-  participant O as Orders
-  participant P as Payments
-  C->>X: POST /orders
-  X->>O: CanCommit?
-  X->>P: CanCommit?
-  O-->>X: YES
-  P-->>X: YES
-  X->>O: PreCommit
-  X->>P: PreCommit
-  O-->>X: ACK
-  P-->>X: ACK
-  X->>O: DoCommit
-  X->>P: DoCommit
-```
-
-Si un participante vota `NO`, o falla antes de que todos confirmen `PreCommit`, el coordinador difunde `ABORT`. Si falla la entrega o la confirmación de `DoCommit`, la respuesta es `IN_DOUBT`: no se inventa un rollback después de que otro participante ya podría haber confirmado.
-
-## Ejecutar
+Requirements: Docker with Compose support.
 
 ```bash
-cd /Users/eduardo/Documents/projects/java/java-modular-monolith-3pc
-./gradlew test
-./gradlew run
+docker compose up --build
 ```
 
-En otra terminal:
+Create an order:
 
 ```bash
-curl -i localhost:8081/orders \
+curl -i http://localhost:8081/orders \
   -H 'Content-Type: application/json' \
   -d '{"customerId":"customer-123","amount":100.00}'
 ```
 
-La respuesta contiene el `transactionId`, el resultado y la traza del protocolo.
+The response includes the protocol transaction ID, generated order and payment IDs, final outcome, and event trace. Data remains available in the `orders-data` and `payments-data` Docker volumes.
 
-Para recorrer las decisiones de fallo, sólo para demo:
+Stop the application while preserving data with `docker compose down`. To also delete the demo data, use `docker compose down -v`.
+
+## Modules
+
+| Module | Responsibility |
+| --- | --- |
+| `shared` | Participant contract, states, protocol result, and 3PC coordinator. |
+| `orders` | In-memory test participant and durable PostgreSQL Orders participant. |
+| `payments` | In-memory test participant, durable PostgreSQL Payments participant, and demo failure hooks. |
+| `bootstrap` | JDK HTTP server, environment configuration, and module composition. |
+
+## Local development
+
+Start only PostgreSQL, then run the application with Gradle:
 
 ```bash
-# voto NO de Payments: ambos abortan
-curl -i localhost:8081/orders -H 'Content-Type: application/json' -H 'X-Demo-Failure: CAN_COMMIT' -d '{"customerId":"c","amount":1}'
-
-# error antes de completar PreCommit: ambos abortan
-curl -i localhost:8081/orders -H 'Content-Type: application/json' -H 'X-Demo-Failure: PRE_COMMIT' -d '{"customerId":"c","amount":1}'
-
-# el coordinador queda en duda tras iniciar DoCommit
-curl -i localhost:8081/orders -H 'Content-Type: application/json' -H 'X-Demo-Failure: DO_COMMIT' -d '{"customerId":"c","amount":1}'
+docker compose up -d orders-db payments-db
+./gradlew :bootstrap:run
 ```
 
-## Arquitectura
+Run formatting and tests:
 
-| Módulo | Responsabilidad |
-| --- | --- |
-| `shared` | Puerto de participante, estados y coordinador 3PC sin dependencias de framework. |
-| `orders` | Participante del contexto de pedidos y su estado preparado/confirmado. |
-| `payments` | Participante de pagos y los puntos de fallo didácticos. |
-| `bootstrap` | Servidor HTTP JDK y composición de módulos. |
+```bash
+./gradlew spotlessApply test
+./gradlew spotlessCheck
+```
 
-Una evolución de producción requeriría logs durables por participante/coordinador, retransmisión, detección de fallos y una especificación formal de timeouts; incluso con ello 3PC depende de supuestos de red que rara vez son aceptables. Para persistencia distribuida real, el proyecto 2PC es la referencia más apropiada de este directorio.
+## Documentation
+
+- [Architecture](docs/architecture.md)
+- [Protocol and failure behavior](docs/protocol.md)
+- [PostgreSQL persistence and configuration](docs/persistence.md)
+- [Operations and testing](docs/operations.md)
+
+## Limitations
+
+3PC assumes bounded delays and reliable failure detection. Network partitions and arbitrary failures can still produce inconsistent or unresolved states. This demo persists participant state, but the coordinator event log remains in memory and automatic recovery/retry is not implemented. See the detailed documentation before using these ideas in a production design.
