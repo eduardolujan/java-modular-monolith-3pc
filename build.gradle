@@ -1,0 +1,29 @@
+plugins {
+    id 'com.diffplug.spotless' version '8.10.0' apply false
+}
+
+allprojects {
+    group = 'com.eduardolujan.threepc.demo'
+    version = '0.1.0-SNAPSHOT'
+    repositories { mavenCentral() }
+}
+
+subprojects {
+    apply plugin: 'java-library'
+    apply plugin: 'com.diffplug.spotless'
+
+    java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+    spotless {
+        java {
+            googleJavaFormat()
+            removeUnusedImports()
+            trimTrailingWhitespace()
+            endWithNewline()
+        }
+    }
+    tasks.withType(Test).configureEach { useJUnitPlatform() }
+    dependencies {
+        testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+        testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    }
+}

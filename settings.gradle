@@ -1,0 +1,2 @@
+rootProject.name = 'java-modular-monolith-3pc'
+include 'shared', 'orders', 'payments', 'bootstrap'

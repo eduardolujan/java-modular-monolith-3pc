@@ -1,0 +1,9 @@
+plugins { id 'application' }
+
+dependencies {
+    implementation project(':shared')
+    implementation project(':orders')
+    implementation project(':payments')
+}
+
+application { mainClass = 'com.eduardolujan.threepc.bootstrap.ThreePcApplication' }
